@@ -7,11 +7,11 @@
 # Requires env: ATLASSIAN_EMAIL, ATLASSIAN_API_TOKEN, ATLASSIAN_SITE
 #
 # Example:
-#   post-atlas-update.sh XSOLLA-8731 on_track ./8731.adf.json 65 2026-09-30
+#   post-atlas-update.sh XSOLLA-8723 on_track ./8723.adf.json 65 2026-09-30
 
 set -euo pipefail
 
-GOAL_KEY="${1:?goal key required (e.g. XSOLLA-8731)}"
+GOAL_KEY="${1:?goal key required (e.g. XSOLLA-8723)}"
 STATUS="${2:?status required (pending|on_track|at_risk|off_track|done|cancelled)}"
 SUMMARY_FILE="${3:?path to ADF JSON summary file required}"
 SCORE="${4:-}"
@@ -33,7 +33,7 @@ api() {
 }
 
 # 1. Resolve goal key -> ARI and read latest update
-LOOKUP_QUERY='query Resolve($key:String!,$cid:ID!){goals_byKey(goalKey:$key,containerId:$cid)@optIn(to:"Townsquare"){id key name}}'
+LOOKUP_QUERY='query Resolve($key:String!,$cid:ID!){goals_byKey(goalKey:$key,containerId:$cid)@optIn(to:"Townsquare"){id key name state{value}}}'
 LOOKUP_PAYLOAD="$(jq -nc --arg key "$GOAL_KEY" --arg cid "$CONTAINER_ID" --arg query "$LOOKUP_QUERY" '{query:$query,variables:{key:$key,cid:$cid}}')"
 LOOKUP_RESP="$(api "$LOOKUP_PAYLOAD")"
 
@@ -42,6 +42,12 @@ if [[ -z "$GOAL_ARI" ]]; then
   echo "Could not resolve ARI for goal $GOAL_KEY" >&2
   echo "$LOOKUP_RESP" >&2
   exit 1
+fi
+
+GOAL_STATE="$(jq -r '.data.goals_byKey.state.value // empty' <<<"$LOOKUP_RESP")"
+if [[ "$GOAL_STATE" == "archived" ]]; then
+  echo "Skipping $GOAL_KEY: goal is archived." >&2
+  exit 0
 fi
 
 # 3-day duplicate guard: check most recent update via goals_updates connection.

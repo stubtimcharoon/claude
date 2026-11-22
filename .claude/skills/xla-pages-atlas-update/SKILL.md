@@ -1,11 +1,11 @@
 ---
 name: xla-pages-atlas-update
-description: Researches and publishes Atlas goal updates on the 8th and 22nd of every month for the five XLA Pages goals. Pulls signal from Slack (primary), Jira, Confluence, and Drive, drafts a short "Key wins:" paragraph per goal, and posts via goals_createUpdate. Runs on the same schedule as xpn-goal-update. Use when posting twice-monthly Atlas progress updates for XLA Pages.
+description: Researches and publishes Atlas goal updates on the 8th and 22nd of every month for the active (non-archived) XLA Pages goals. Pulls signal from Slack (primary), Jira, Confluence, and Drive, drafts a short "Key wins:" paragraph per goal, and posts via goals_createUpdate. Runs on the same schedule as xpn-goal-update. Use when posting twice-monthly Atlas progress updates for XLA Pages.
 ---
 
 # XLA Pages Atlas Update Skill
 
-Posts twice-monthly updates (8th and 22nd) to five XLA Pages Atlas goals via `goals_createUpdate`. One short paragraph per goal in "Key wins:" format (Atlas caps the summary at 280 visible characters). **Status defaults to the goal's current `state.value`** (passthrough). Only change it when signal clearly warrants.
+Posts twice-monthly updates (8th and 22nd) to the active XLA Pages Atlas goals via `goals_createUpdate`. One short paragraph per goal in "Key wins:" format (Atlas caps the summary at 280 visible characters). **Status defaults to the goal's current `state.value`** (passthrough). Only change it when signal clearly warrants.
 
 ## Constants
 
@@ -26,11 +26,9 @@ Optional (each source skipped silently if its var is unset):
 
 | Key | Name | Focus | Key tickets | Key people |
 |---|---|---|---|---|
-| XSOLLA-8722 | Platform Infrastructure | Shop Builder, Xsolla ID, Backpack, UGC-S service layer. Target date needs re-verifying against the live goal (the old "Q2 2026" is past). | XLAPAGES-65, 68, 69, 26, 118; DEVALL-1512, 714, 824 | Jeff Greenberg, Denis Desiatov, Victoria Zabolotnykh, Stas Kapinus, Artem Liubutov |
 | XSOLLA-8723 | XLA Pages Build | Page frames (Payment/Game/Influencer/Telecom/Retail), 8 MVP plugins, PRD, Figma, Jira plan. Launch targeted 2026-10-15 per Kirill Tokarev; Rene Valen is PM, Vladimir Melekhin dev lead. | XLAPAGESN-174, 166; SB-8574, 8800, 8577 | Rene Valen, Vladimir Melekhin, Aleksandr Belomoev, Kirill Tokarev, Sam Tubtimcharoon |
-| XSOLLA-8731 | SEO & Organic Traffic | SEO foundation for 10k+ auto-generated pages: meta, sitemap, canonicalization, hreflang, AI-search impact. | XLAPAGES-29, 83, 90–92 | Tyler Erickson, Kirill Tokarev, Denis Desiatov |
-| XSOLLA-8733 | ELIAA | Affiliate attribution baked into Pages. **Maxim Silaev is product owner and is actively progressing the PRD**: ownership is resolved, do not describe this goal as blocked on ownership or pending an acquihire. Status is passthrough like every other goal. | XLAPAGES-14, 70, 113; STK-1090 | Maxim Silaev (product owner), Kirill Tokarev, Jeremy MacKay |
-| XSOLLA-8861 | Payments MVP / Paze | First live XLA Payment Page with a real partner. Primary: Paze. Secondary: ShopeePay. The old 2026-06-15 deadline is past: re-verify the current target date against the live goal before citing one. | XLAPAGES-71, 111, 112; DSD-10293; DEVALL-1512, 639, 1289 | Kirill Tokarev, Aleksandr Belomoev, Sam Tubtimcharoon |
+
+XSOLLA-8722, 8731, 8733 and 8861 are archived in Atlas and were removed from this list. Do not post to them.
 
 ## Step 1: Resolve each goal
 
@@ -45,7 +43,7 @@ curl -sS -X POST "https://$ATLASSIAN_SITE/gateway/api/graphql" \
   --data '{"query":"query Resolve($k:String!,$c:ID!){goals_byKey(goalKey:$k,containerId:$c)@optIn(to:\"Townsquare\"){id key name state{value}}}","variables":{"k":"<KEY>","c":"ari:cloud:townsquare::site/9dfc393f-ac2d-4cef-8b1c-0657da26067f"}}'
 ```
 
-Pass that `state.value` straight through as the status argument. Don't change a goal's status unless a hard deadline is actually slipping.
+If `state.value` is `archived`, skip the goal entirely (the helper script also refuses it). Otherwise pass that `state.value` straight through as the status argument. Don't change a goal's status unless a hard deadline is actually slipping.
 
 ## Step 2: Research (Slack primary, then supplements)
 
