@@ -30,14 +30,14 @@ This repo automates Atlas goal updates for eight XSOLLA goals.
 ## Atlas update memory (from the Nov 10 2026 owner review)
 
 What Sam owns vs only writes for:
-- Owns: advertising goal XSOLLA-11872 and its measures 11907, 11908, 11909, 11910, 11911, 11912, 11913, 11962, 11965, 11974 (created by Neuronet Bot Nov 3 2026 from Shurick's $100M Advertising plan), plus projects XSOLLA-10948 (Chat MVP) and XSOLLA-11855.
-- Not owner, so never post on them: Pages goals 8723 (Kirill Tokarev) and 10169 (Rene Valen); 10661 Alex Price, 8889 Sandy Davila, 10662/10663/10664/7370 Menshikov. Send input to the owner instead.
+- Owns (open): advertising goal XSOLLA-11872 and its measures 11907, 11908, 11909, 11910, 11911, 11912, 11913 (created by Neuronet Bot Nov 3 2026 from Shurick's $100M Advertising plan), plus projects XSOLLA-10948 (Chat MVP) and XSOLLA-11855. Twitch measures 11962, 11965, 11974 were cancelled and archived by Sam Nov 9 2026.
+- Not owner, so never post on them: Pages goals 8723 (Kirill Tokarev) and 10169 (Rene Valen); 8889 Afef Grimil (was Sandy Davila), 7370 Menshikov. 10661, 10662, 10663, 10664 archived (on track) as of Nov 23 2026. Send input to the owner instead.
 - Rule: only post updates on goals and projects Sam owns.
 - Closed: 7681 cancelled, 7687 completed (Nov 9 2026).
 
 Cadence and stakes:
 - Menshikov wants every goal and project updated every 2 weeks (next: Nov 24 2026).
-- 10661, 8889, 10662, 10663, 10664 are Sixth Sense bonus envelopes: a missed monthly update cancels the bonus.
+- Sixth Sense bonus envelopes: a missed monthly update cancels the bonus. As of Nov 23 only 8889 is still open (10661, 10662, 10663, 10664 archived).
 
 How to write an update:
 - Hard cap: 280 visible characters per post. Draft to fit in ONE post. Count before posting.
