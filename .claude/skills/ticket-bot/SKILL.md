@@ -42,7 +42,7 @@ and Confluence only and say so in the run report.
 
 For each epic in `WATCHED_EPICS` (`execution/tickets.py`):
 
-1. Build the tree level by level, up to depth 3 (epic, child, sub-task):
+1. Build the tree level by level, two levels below the epic (child, then sub-task):
 
    ```bash
    cd execution

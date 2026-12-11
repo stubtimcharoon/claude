@@ -24,5 +24,5 @@ MAX_REASON_CHARS = 400
 # Skip a progress comment if the bot already commented on that issue this recently.
 # Twice a week means runs are 3 to 4 days apart, so 48h only blocks same-cycle reruns.
 REPOST_COOLDOWN_HOURS = 48
-# Descendant depth: epic -> child -> sub-task.
-MAX_DEPTH = 3
+# Descendant levels below the epic: child (1) and sub-task (2).
+MAX_DEPTH = 2
