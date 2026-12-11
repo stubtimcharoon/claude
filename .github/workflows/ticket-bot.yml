@@ -1,0 +1,112 @@
+name: Ticket Bot
+
+on:
+  schedule:
+    # Monday and Thursday at 03:17 UTC (10:17 Asia/Bangkok).
+    # Clear of the Tuesday 04:00 STK run and the 09:00 Atlas runs.
+    - cron: '17 3 * * 1,4'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Scrape and print what would post, without writing to Jira.'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ticket-bot
+  cancel-in-progress: false
+
+jobs:
+  scrape-and-post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      # API-credit auth, only used when no OAuth token is set (Claude Code prefers the API key when both exist).
+      ANTHROPIC_API_KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN == '' && secrets.ANTHROPIC_API_KEY || '' }}
+      ATLASSIAN_EMAIL: ${{ secrets.ATLASSIAN_EMAIL }}
+      ATLASSIAN_API_TOKEN: ${{ secrets.ATLASSIAN_API_TOKEN }}
+      ATLASSIAN_SITE: ${{ secrets.ATLASSIAN_SITE }}
+      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Preflight secrets
+        run: |
+          fail=0
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::no Claude auth configured. Set CLAUDE_CODE_OAUTH_TOKEN (run 'claude setup-token' locally) or ANTHROPIC_API_KEY."
+            fail=1
+          fi
+          for v in ATLASSIAN_EMAIL ATLASSIAN_API_TOKEN ATLASSIAN_SITE; do
+            if [ -z "${!v}" ]; then echo "::error::required secret $v is empty"; fail=1; fi
+          done
+          if [ -z "$SLACK_BOT_TOKEN" ]; then echo "::warning::SLACK_BOT_TOKEN is empty; Slack signal will be skipped"; fi
+          [ "$fail" -eq 0 ] || exit 1
+
+      - name: Verify Atlassian credentials before burning a run
+        run: |
+          code="$(curl -sS -o /tmp/whoami.json -w '%{http_code}' --max-time 30 \
+            -u "$ATLASSIAN_EMAIL:$ATLASSIAN_API_TOKEN" \
+            "https://$ATLASSIAN_SITE/rest/api/3/myself" || echo 000)"
+          case "$code" in
+            200) echo "Atlassian token OK" ;;
+            401|403) echo "::error::Atlassian auth failed (HTTP $code). TOKEN ROTATION NEEDED."; exit 1 ;;
+            000) echo "::error::could not reach $ATLASSIAN_SITE (network/DNS problem), NOT an auth problem"; exit 1 ;;
+            *)   echo "::error::unexpected HTTP $code from $ATLASSIAN_SITE"; exit 1 ;;
+          esac
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          pip install -r execution/requirements.txt
+
+      - name: Unit tests
+        run: python3 -m unittest discover -s execution -v
+
+      - name: "Stage A: scrape and draft"
+        run: |
+          set -o pipefail
+          mkdir -p drafts/tickets
+          claude --print \
+            --allowedTools "Bash" \
+            -- \
+            "Run the ticket-bot skill (.claude/skills/ticket-bot/SKILL.md) end-to-end for every epic in execution/tickets.py. Write one draft JSON per epic into drafts/tickets/. Do not write to Jira." \
+            2>&1 | tee /tmp/stage-a.log
+
+      - name: Validate drafts are JSON
+        run: |
+          shopt -s nullglob
+          files=(drafts/tickets/*.json)
+          echo "drafts found: ${#files[@]}"
+          [ "${#files[@]}" -eq 0 ] && echo "::warning::no drafts; Stage B will still run the approval sweep"
+          for f in "${files[@]}"; do python3 -m json.tool "$f" >/dev/null || { echo "::error file=$f::invalid JSON"; exit 1; }; done
+
+      - name: "Stage B: post comments, proposals, approved closures"
+        env:
+          # Only a manual run with dry_run=true is a dry run. A scheduled run is NEVER a dry run.
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+        run: |
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then echo "DRY RUN: nothing will be written"; args+=(--dry-run); fi
+          python3 execution/post_ticket_updates.py "${args[@]}"
+
+      - name: Upload drafts and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ticket-bot-drafts
+          path: |
+            drafts/tickets/
+            /tmp/stage-a.log
+          retention-days: 14
+          if-no-files-found: ignore

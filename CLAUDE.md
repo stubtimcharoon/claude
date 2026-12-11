@@ -17,6 +17,7 @@ This repo automates Atlas goal updates for seven XSOLLA goals.
 - Two-stage pipeline. Stage A (`.claude/skills/atlas-goal-update/`) researches and writes `drafts/<KEY>.json`. Stage B (`execution/post_goal_updates.py`) deterministically posts.
 - Read the skill and the script before changing either.
 - `execution/goals.py` is the single source of truth for goal keys and ARIs. Never hardcode an ARI anywhere else.
+- Ticket bot (Mon and Thu): Stage A `.claude/skills/ticket-bot/` drafts `drafts/tickets/<EPIC>.json`, Stage B `execution/post_ticket_updates.py` posts Jira comments and closure proposals. Watched epics live only in `execution/tickets.py`. The bot never closes a ticket unless a human added the `close-approved` label.
 
 ## Hard rules
 
