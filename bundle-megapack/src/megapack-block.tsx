@@ -12,6 +12,9 @@ const ASSETS: Record<string, string> = __ASSETS__;
 const GAMES: Game[] = EDITION.games;
 const HERO_MAX = 24;
 const usd = (n: number) => "$" + n.toFixed(2);
+const count = GAMES.length + (GAMES.length === 1 ? " game" : " games");
+// The review page fills this in. On Shop Builder it stays empty.
+const PREVIEW: any = {};
 const TOTAL = GAMES.reduce((sum, g) => sum + g.value, 0);
 const cover = (g: Game) => ASSETS[g.id + "-cover"];
 const cart = (g: Game) => ASSETS[g.id + "-cart"];
@@ -34,19 +37,38 @@ function useOffer() {
   useEffect(() => {
     if (!connected) return;
     let gone = false;
-    fetch(`https://store.xsolla.com/api/v2/project/${projectId}/items/bundle/sku/${encodeURIComponent(sku)}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((item) => {
-        if (gone) return;
-        const p = item && item.price;
-        if (!p || !p.amount) throw new Error("no price");
+    let timer: any;
+    let abort: AbortController | null = null;
+    const load = async (attempt: number) => {
+      abort = new AbortController();
+      const limit = setTimeout(() => abort && abort.abort(), 10000);
+      try {
+        const r = await fetch(
+          `https://store.xsolla.com/api/v2/project/${projectId}/items/bundle/sku/${encodeURIComponent(sku)}`,
+          { signal: abort.signal },
+        );
+        if (!r.ok) throw new Error(String(r.status));
+        const p = (await r.json()).price;
+        const amount = Number(p && p.amount);
+        if (!(Number.isFinite(amount) && amount > 0)) throw new Error("no price");
         const money = new Intl.NumberFormat(undefined, { style: "currency", currency: p.currency });
-        setPrice({ now: money.format(Number(p.amount)), usd: p.currency === "USD" ? Number(p.amount) : null });
+        if (gone) return;
+        setPrice({ now: money.format(amount), usd: p.currency === "USD" ? amount : null });
         setStatus("ready");
-      })
-      .catch(() => !gone && setStatus("unavailable"));
+      } catch (e) {
+        if (gone) return;
+        // Two quick retries, then one a minute, so one bad request does not close the sale.
+        if (attempt >= 2) setStatus("unavailable");
+        timer = setTimeout(() => load(attempt + 1), attempt < 2 ? 2000 * (attempt + 1) : 60000);
+      } finally {
+        clearTimeout(limit);
+      }
+    };
+    load(0);
     return () => {
       gone = true;
+      clearTimeout(timer);
+      if (abort) abort.abort();
     };
   }, []);
   const href = connected
@@ -63,16 +85,21 @@ function timeLeft(ms: number) {
   return "Less than an hour left";
 }
 
-// `preview` is used only by the review page. Shop Builder never passes it.
-export default function MonthlyBundlePage(props: { preview?: any }) {
-  const pv = (props && props.preview) || {};
-  const resale = pv.resale ?? EDITION.resale;
+// Dates show in the buyer's own time zone.
+const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "long", day: "numeric" });
+const moment = (ms: number) =>
+  new Date(ms).toLocaleString("en-US", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+
+export default function MonthlyBundlePage() {
+  const resale = PREVIEW.resale ?? EDITION.resale;
   const backpack = EDITION.delivery === "backpack";
   const offer = useOffer();
   const [now, setNow] = useState(() => Date.now());
   const [open, setOpen] = useState<number | null>(null);
-  const [bar, setBar] = useState(false);
+  const [pastBuy, setPastBuy] = useState(false);
+  const [atEnd, setAtEnd] = useState(false);
   const heroBuy = useRef<HTMLDivElement>(null);
+  const pageEnd = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -80,10 +107,16 @@ export default function MonthlyBundlePage(props: { preview?: any }) {
     return () => clearInterval(t);
   }, []);
   useEffect(() => {
-    const el = heroBuy.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver(([e]) => setBar(!e.isIntersecting && e.boundingClientRect.top < 0));
-    io.observe(el);
+    if (!heroBuy.current || !pageEnd.current || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((seen) =>
+      seen.forEach((e) => {
+        const above = !e.isIntersecting && e.boundingClientRect.top < 0;
+        if (e.target === heroBuy.current) setPastBuy(above);
+        else setAtEnd(e.isIntersecting || above);
+      }),
+    );
+    io.observe(heroBuy.current);
+    io.observe(pageEnd.current);
     return () => io.disconnect();
   }, []);
   useEffect(() => {
@@ -93,12 +126,15 @@ export default function MonthlyBundlePage(props: { preview?: any }) {
     if (open === null && d.open) d.close();
   }, [open]);
 
-  const at = pv.now ?? now;
+  const at = PREVIEW.now ?? now;
   const start = Date.parse(EDITION.startsAt);
   const end = Date.parse(EDITION.endsAt);
   const phase = at < start ? "soon" : at >= end ? "ended" : "live";
-  const canBuy = phase === "live" && offer.status === "ready";
+  const canBuy = phase === "live" && offer.status === "ready" && Boolean(offer.href || PREVIEW.on);
+  // The sticky bar leaves before the footer, so it never covers it.
+  const bar = pastBuy && !atEnd && open === null;
   // Compared only in dollars: the regular prices are U.S. prices.
+  const compare = !offer.price || offer.price.usd !== null;
   const off = offer.price && offer.price.usd ? Math.floor((1 - offer.price.usd / TOTAL) * 100) : 0;
 
   const show = (i: number, from: string) => {
@@ -111,14 +147,17 @@ export default function MonthlyBundlePage(props: { preview?: any }) {
     phase === "ended"
       ? "This edition has ended"
       : phase === "soon"
-        ? "On sale " + new Date(start).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" })
+        ? "On sale " + day(start)
         : offer.status === "loading"
           ? "Loading price"
           : offer.status === "unavailable"
             ? "Not available right now"
-            : "Buy now " + (offer.price ? offer.price.now : "");
+            : !canBuy
+              ? "Checkout is not connected"
+              : "Buy now " + (offer.price ? offer.price.now : "");
 
-  const Buy = ({ from }: { from: string }) =>
+  // A plain function, not a component: a component defined here would remount and drop keyboard focus.
+  const buy = (from: string) =>
     canBuy && offer.href ? (
       <a className="mgp-buy" href={offer.href} onClick={() => track("buy_now_click")} data-from={from}>
         {label}
@@ -147,7 +186,7 @@ export default function MonthlyBundlePage(props: { preview?: any }) {
 
   const steps = backpack
     ? [
-        ["Buy the pack", "One checkout covers all " + GAMES.length + " games."],
+        ["Buy the pack", `One checkout covers ${GAMES.length === 1 ? "the game" : "all " + count}.`],
         ["Find your keys in Backpack", "Sign in with your Xsolla ID. Every key is there, sealed."],
         ["Open the ones you want", `Opening a key reveals the code. Activate it on ${EDITION.platform}.`],
         resale
@@ -155,7 +194,7 @@ export default function MonthlyBundlePage(props: { preview?: any }) {
           : ["Save the rest", "Sealed keys wait in your Backpack until you want them."],
       ]
     : [
-        ["Buy the pack", "One checkout covers all " + GAMES.length + " games."],
+        ["Buy the pack", `One checkout covers ${GAMES.length === 1 ? "the game" : "all " + count}.`],
         ["Check your email", "Your keys arrive at the address you used to pay."],
         [`Activate on ${EDITION.platform}`, "Redeem each key in your account. The email shows how."],
         ["Play", "Every game is yours to keep."],
@@ -193,23 +232,31 @@ export default function MonthlyBundlePage(props: { preview?: any }) {
     <div className="mgp">
       <style>{CSS}</style>
 
+      {(EDITION.sample || EDITION.bundle.testMode) && !PREVIEW.on && (
+        <p className="mgp-draft">Draft edition. The lineup, price and dates are not final, and nothing here is for sale.</p>
+      )}
+
       <section className="mgp-hero">
         <div className="mgp-pitch">
           <p className="mgp-edition">{EDITION.edition} edition</p>
           <h1>{EDITION.name}</h1>
           <p className="mgp-lead">
-            {GAMES.length} games. One price.{backpack ? " Every key in your Backpack." : ""}
+            {count}. One price.{backpack ? " Every key in your Backpack." : ""}
           </p>
           <p className="mgp-price">
             {offer.price && <strong>{offer.price.now}</strong>}
-            <s>{usd(TOTAL)}</s>
+            {compare && <s>{usd(TOTAL)}</s>}
             {off > 0 && <span>{off}% off</span>}
           </p>
           <div ref={heroBuy}>
-            <Buy from="hero" />
+            {buy("hero")}
           </div>
           <p className="mgp-until">
-            {phase === "live" ? `On sale until ${EDITION.endsLabel}. ${timeLeft(end - at)}.` : phase === "ended" ? "Sales closed " + EDITION.endsLabel + "." : "On sale until " + EDITION.endsLabel + "."}
+            {phase === "live"
+              ? `On sale until ${moment(end - 6e4)}. ${timeLeft(end - at)}.`
+              : phase === "soon"
+                ? `Opens ${moment(start)}.`
+                : `Sales closed ${moment(end - 6e4)}.`}
           </p>
           <p className="mgp-fine">
             {usd(TOTAL)} is the combined U.S. {EDITION.platform} regular price, checked {EDITION.priceCheckedOn}.
@@ -258,15 +305,19 @@ export default function MonthlyBundlePage(props: { preview?: any }) {
             </button>
           ))}
           <div className="mgp-sum">
-            <p>
-              Bought one by one
-              <s>{usd(TOTAL)}</s>
-            </p>
-            <p>
-              In the pack
-              <strong>{offer.price ? offer.price.now : "See checkout"}</strong>
-            </p>
-            <Buy from="grid" />
+            {compare && (
+              <p>
+                Bought one by one
+                <s>{usd(TOTAL)}</s>
+              </p>
+            )}
+            {offer.price && (
+              <p>
+                In the pack
+                <strong>{offer.price.now}</strong>
+              </p>
+            )}
+            {buy("grid")}
           </div>
         </div>
       </section>
@@ -305,12 +356,13 @@ export default function MonthlyBundlePage(props: { preview?: any }) {
         </div>
       </section>
 
-      <div className={"mgp-bar" + (bar && open === null ? " mgp-on" : "")} aria-hidden={!bar} {...(!bar ? { inert: "" as any } : {})}>
+      <div ref={pageEnd} />
+      <div className={"mgp-bar" + (bar ? " mgp-on" : "")}>
         <p>
           <b>{EDITION.name}</b>
-          <span>{GAMES.length} games, {EDITION.edition}</span>
+          <span>{count}, {EDITION.edition}</span>
         </p>
-        <Buy from="bar" />
+        {buy("bar")}
       </div>
 
       <dialog
@@ -333,17 +385,19 @@ export default function MonthlyBundlePage(props: { preview?: any }) {
               <p>{game.text}</p>
               {game.trailer && <a href={game.trailer}>Watch the trailer</a>}
               <p className="mgp-part">
-                {usd(game.value)} on {EDITION.platform}. Included in the pack with {GAMES.length - 1} more.
+                {usd(game.value)} on {EDITION.platform}. Included in the pack{GAMES.length > 1 ? ` with ${GAMES.length - 1} more` : ""}.
               </p>
-              <Buy from="window" />
-              <div className="mgp-nav">
-                <button type="button" onClick={() => setOpen((open + GAMES.length - 1) % GAMES.length)}>
-                  Previous game
-                </button>
-                <button type="button" onClick={() => setOpen((open + 1) % GAMES.length)}>
-                  Next game
-                </button>
-              </div>
+              {buy("window")}
+              {GAMES.length > 1 && (
+                <div className="mgp-nav">
+                  <button type="button" onClick={() => setOpen((open + GAMES.length - 1) % GAMES.length)}>
+                    Previous game
+                  </button>
+                  <button type="button" onClick={() => setOpen((open + 1) % GAMES.length)}>
+                    Next game
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -364,6 +418,10 @@ const CSS = `
 .mgp a{color:var(--neon)}
 .mgp button{font:inherit;color:inherit;cursor:pointer}
 .mgp :focus-visible{outline:3px solid var(--neon);outline-offset:3px}
+.mgp .mgp-sum :focus-visible{outline-color:#0c1416}
+.mgp :is(a,button,summary){scroll-margin-bottom:96px}
+.mgp :is(h1,h2,h3,b){overflow-wrap:anywhere}
+.mgp-draft{background:#fff;color:#0c1416;padding:8px var(--g)!important;font-size:14px}
 .mgp s{color:var(--soft)}
 .mgp .mgp-buy{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 32px;border:0;border-radius:4px;
  background:var(--neon);color:#0c1416;font:600 18px/1.2 var(--body);text-decoration:none;text-align:center;transition:background .15s}
@@ -413,13 +471,13 @@ const CSS = `
 .mgp-how li::before{content:counter(s);display:block;font:700 40px/1 var(--display);color:var(--neon);margin-bottom:12px}
 .mgp-how b{display:block;color:#fff;font-size:18px;margin-bottom:4px}
 .mgp-charity p{max-width:65ch;margin:16px 0}
-.mgp-faq{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:24px;padding-bottom:140px}
+.mgp-faq{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:24px}
 .mgp-faq details{border-top:1px solid var(--teal)}
 .mgp-faq summary{padding:18px 0;font-weight:600;font-size:18px;cursor:pointer}
 .mgp-faq details p{padding:0 0 20px;color:var(--soft);max-width:65ch}
 .mgp-bar{position:fixed;inset:auto 0 0;z-index:50;display:flex;align-items:center;justify-content:space-between;gap:16px;background:#0c1416;
  border-top:1px solid var(--teal);padding:10px var(--g) calc(10px + env(safe-area-inset-bottom,0px));transform:translateY(100%);visibility:hidden;transition:transform .2s,visibility .2s}
-.mgp-on{transform:none;visibility:visible}
+.mgp-on,.mgp-bar:focus-within{transform:none;visibility:visible}
 .mgp-bar p{display:grid}.mgp-bar span{color:var(--soft);font-size:14px}
 .mgp-dialog{border:0;padding:0;background:var(--panel);color:var(--ink);width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border-radius:4px;overflow:auto}
 .mgp-dialog::backdrop{background:rgba(6,10,11,.82)}

@@ -22,7 +22,8 @@ Needs Xsolla CLI 1.10 or later, a test project and a browser sign-in on the same
     python3 push.py editions/2027-01.json --slug <slug> --yes --preview
 
 Without `--yes` it only shows the plan. It never publishes. With sandbox off, every `xsolla` command reaches the live
-project, so use a test project.
+project, so use a test project. It writes only to sites it created and recorded in `.site.json`, so keep that file and
+push from one computer. If a run stops partway, run the same command again.
 
 ## A new month
 
@@ -37,13 +38,17 @@ project, so use a test project.
 - `delivery`: `backpack` or `email`. It changes the steps and the questions.
 - `resale`: shows the send and sell copy. Keep it `false` until the marketplace takes game keys.
 - `charity`: `null`, or `{ "name", "title", "text", "url" }`.
-- `sample`: allows a typed price. Otherwise the price comes from the catalog.
+- `sample`: allows a typed price, marks the page as a draft and turns the button off. Otherwise the price comes from the
+  catalog.
+- `startsAt`, `endsAt`: end them with `Z` (UTC). The page shows them in each buyer's own time zone.
 
 ## Not proven yet
 
 - The block has not run on Shop Builder. `push.py` was tested only against a stand-in CLI.
-- The buy link does not pass the buyer's Xsolla ID, so keys would go out by email. Backpack delivery needs sign-in
-  before checkout. `--launch` blocks on this.
+- Backpack delivery does not work yet, and `--launch` blocks on it. Two things are missing: the buy link does not pass
+  the buyer's Xsolla ID, and Backpack does not take key bundles (PNOPSDEV-41, BACKPACK-2435, DEVALL-2442). The project
+  must also be on Backpack's allowlist before the first sale, because missed orders are not replayed.
+- Until then, `delivery: "email"` is the version that can sell.
 - It is one large block, while the AI Kit advises one block per section. That keeps a month in one file, but texts
   can't be edited or translated in the Shop Builder editor.
 - Pilat Wide and Aktiv Grotesk must be set up on the site. Without them the page uses fallback fonts.

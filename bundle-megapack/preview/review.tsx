@@ -8,6 +8,7 @@ const STATES: any = {
 };
 function Review() {
   const [s, setS] = useState("live");
+  Object.assign(PREVIEW, { on: true, resale: undefined }, STATES[s][1]);
   return (
     <>
       <div className="rv">
@@ -22,7 +23,7 @@ function Review() {
         </label>
       </div>
       <header className="sb"><img src="assets/xsolla-mall-logo.svg" alt="Xsolla Mall" width="108" height="40" /></header>
-      <MonthlyBundlePage preview={STATES[s][1]} />
+      <MonthlyBundlePage />
       <footer className="sb">Header and footer come from Shop Builder. They are placeholders here.</footer>
     </>
   );

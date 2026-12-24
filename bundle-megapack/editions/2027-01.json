@@ -4,13 +4,11 @@
   "name": "Backpack Megapack",
   "startsAt": "2027-01-29T00:00:00Z",
   "endsAt": "2027-03-01T00:00:00Z",
-  "endsLabel": "February 28",
   "priceCheckedOn": "October 1 and November 3, 2026",
   "platform": "Steam",
   "bundle": { "projectId": null, "sku": "", "testMode": true },
   "samplePrice": 19.99,
   "delivery": "backpack",
-  "checkoutPassesXsollaId": false,
   "resale": false,
   "charity": null,
   "links": {

@@ -5,28 +5,41 @@
   python3 push.py editions/2027-01.json --slug <slug> --yes    do it
 
 It never publishes, and it refuses a published site. Add --preview to switch on the
-public preview link, which anyone who has it can open. Rerun to update the same block.
+public preview link, which anyone who has it can open. Rerun to update the same block, or to
+finish a run that stopped. It writes only to sites it created, which .site.json records.
 """
 import argparse
+import hashlib
 import json
 import os
 import subprocess
-import sys
+import time
 from pathlib import Path
 
 import build
 
 STATE = build.ROOT / ".site.json"
 NAME = "Monthly bundle page"
+# The CLI starts a session before it sends each request. When that fails nothing was written,
+# so it is safe to repeat. Same rule and delays as Xsolla's own AI Kit.
+SESSION_ERRORS = ("publisher session bootstrap", "auto-bootstrapping publisher session")
+DELAYS = (5, 10, 20)
 
 
 def cli(*args):
     env = {**os.environ, "XSOLLA_REFERRER": "bundle-megapack (claude-code)"}
-    r = subprocess.run(["xsolla", *args, "--json"], capture_output=True, text=True, env=env)
+    for delay in (*DELAYS, None):
+        r = subprocess.run(["xsolla", *args, "--json"], capture_output=True, text=True, env=env)
+        detail = (r.stderr.strip() or r.stdout.strip())
+        if not r.returncode or delay is None or not any(e in detail for e in SESSION_ERRORS):
+            break
+        time.sleep(delay)
     if r.returncode:
-        detail = (r.stderr or r.stdout).strip()
         raise SystemExit(f"Stopped: xsolla {args[0]} {args[1]} failed.\n{detail}")
-    value = json.loads(r.stdout) if r.stdout.strip() else {}
+    try:
+        value = json.loads(r.stdout) if r.stdout.strip() else {}
+    except ValueError:
+        raise SystemExit(f"Stopped: xsolla {args[0]} {args[1]} did not answer in JSON.\n{r.stdout[:500]}") from None
     if isinstance(value, dict) and value.get("ok") is False:
         raise SystemExit(f"Stopped: xsolla {args[0]} {args[1]} was refused.\n{r.stdout}")
     return value["data"] if isinstance(value, dict) and "data" in value else value
@@ -44,7 +57,24 @@ def sites():
 
 
 def home(site):
-    return next((p for p in site.get("pages", []) if p.get("path") == "/"), None)
+    # Shop Builder returns a path as "/" on some sites and {"pathSegment": "/"} on others.
+    def path(p):
+        v = p.get("path")
+        return v.get("pathSegment") if isinstance(v, dict) else v
+    return next((p for p in site.get("pages", []) if path(p) == "/"), None)
+
+
+def block_ids(page):
+    return [b["_id"] for b in page.get("blocks", [])]
+
+
+def load_state():
+    if not STATE.exists():
+        return {}
+    try:
+        return json.loads(STATE.read_text(encoding="utf-8"))
+    except ValueError:
+        raise SystemExit(f"Stopped: {STATE.name} is damaged. Restore it, or delete it and use a new slug.") from None
 
 
 def main():
@@ -74,70 +104,101 @@ def main():
     if check.get("valid") is not True:
         raise SystemExit("Stopped: Shop Builder's code check refused the block.\n" + json.dumps(check, indent=2))
 
-    known = sites()
-    exists = a.slug in known
-    state = json.loads(STATE.read_text()) if STATE.exists() else {}
+    exists = a.slug in sites()
+    state = load_state()
     key = f"{project}/{a.slug}"
+    if not exists:
+        state.pop(key, None)  # never made, or deleted since
     mine = state.setdefault(key, {"assets": {}})
+    site = page = None
     if exists:
         site = sb("get-structure", "--slug", a.slug)
         if site.get("published") not in (None, False):
             raise SystemExit("Stopped: this site is published. Use another slug.")
+        if not mine.get("landingId") or mine["landingId"] != site["_id"]:
+            raise SystemExit("Stopped: this script has no record of making this site. Use another slug.")
         page = home(site)
-        if page and not mine.get("pageId") == page["_id"]:
-            raise SystemExit("Stopped: this site already has a home page that this script did not make. Use another slug.")
+        if page and mine.get("pageId") not in (None, page["_id"]):
+            raise SystemExit("Stopped: the home page was replaced in the editor. Use another slug.")
+        if page and mine.get("elementId") and mine["elementId"] not in block_ids(page):
+            for k in ("blockId", "elementId", "placed", "before"):  # removed in the editor
+                mine.pop(k, None)
+        if page and mine.get("before") is not None and not mine.get("elementId"):
+            extra = [i for i in block_ids(page) if i not in mine["before"]]
+            if extra and not mine.get("blockId"):
+                raise SystemExit("Stopped: the last run ended while creating the block, and the page now has a block "
+                                 f"this script has no ID for ({', '.join(extra)}). Remove it in the editor, then rerun.")
     print(f"Project {project}, merchant {merchant}\nSite {a.slug}: {'update' if exists else 'create'}, unpublished"
           f"\nBlock: {'update' if mine.get('blockId') else 'create'} \"{NAME}\", {len(ed['games'])} games, {ed['edition']}"
           f"\nPublic preview link: {'on' if a.preview else 'unchanged'}")
+    if ed.get("sample"):
+        print("Sample edition: the page will say it is a draft.")
     if not a.yes:
         print("Nothing written. Add --yes to do this.")
         return
 
-    def save():
-        STATE.write_text(json.dumps(state, indent=2))
+    def save(**kw):
+        mine.update(kw)
+        part = STATE.with_suffix(".part")
+        part.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        part.replace(STATE)
 
+    def read():
+        return sb("get-structure", "--slug", a.slug)
+
+    # Each step is recorded once it is done, so a rerun picks up where a stopped run ended.
     if not exists:
-        sb("create-website", "--slug", a.slug)
+        save(landingId=sb("create-website", "--slug", a.slug).get("_id"))
         if a.slug not in sites():
             raise SystemExit("Stopped: Shop Builder used another slug, so this one is taken. Check list-websites.")
+        site = read()
+        save(landingId=site["_id"])
+    if not mine.get("typed"):
         sb("set-landing-type", "--slug", a.slug, "--type", "store")
-        site = sb("get-structure", "--slug", a.slug)
+        save(typed=True)
+        site = read()
     if not home(site):
         # "blank" comes with a header and a footer, and no sidebar.
         sb("add-page", "--slug", a.slug, "--name", "Bundle", "--path", "/", "--type", "blank")
-        site = sb("get-structure", "--slug", a.slug)
+        site = read()
     page = home(site)
     if not page:
         raise SystemExit("Stopped: the home page was not created.")
-    mine["pageId"] = page["_id"]
-    save()
+    save(pageId=page["_id"])
 
+    urls = {}
     for n in build.names(ed):
         f = build.ROOT / "assets" / f"{n}.webp"
-        stamp = f"{n}:{f.stat().st_size}"
-        if stamp not in mine["assets"]:
-            mine["assets"][stamp] = sb("upload-asset", "--landing-id", site["_id"], "--file", str(f), "--type", "image")["url"]
+        sha = hashlib.sha256(f.read_bytes()).hexdigest()
+        if mine["assets"].get(n, {}).get("sha") != sha:
+            url = sb("upload-asset", "--landing-id", site["_id"], "--file", str(f), "--type", "image")["url"]
+            mine["assets"][n] = {"sha": sha, "url": url}
             save()
-    urls = {k.split(":")[0]: v for k, v in mine["assets"].items()}
+        urls[n] = mine["assets"][n]["url"]
     code = build.source(ed, urls)
 
     if mine.get("blockId"):
         sb("update-ai-block", "--id", mine["blockId"], "--component-code", code, "--name", NAME)
     else:
-        before = {b["_id"] for b in page.get("blocks", [])}
+        save(before=block_ids(page))
         made = sb("create-custom-block", "--landing-id", site["_id"], "--page-id", page["_id"], "--name", NAME,
                   "--component-code", code)
-        mine["blockId"] = made["blockId"]
-        save()
-        blocks = home(sb("get-structure", "--slug", a.slug)).get("blocks", [])
-        at = next((i for i, b in enumerate(blocks) if b["_id"] not in before), None)
-        if at is None:
-            raise SystemExit("Stopped: the block was created but is not on the page. Check it in the editor.")
-        if at != 1 and len(blocks) > 2:  # between the header and the footer
-            sb("move-block", "--landing-id", site["_id"], "--page-id", page["_id"], "--source", str(at), "--destination", "1")
+        save(blockId=made["blockId"])
+    if not mine.get("placed"):
+        ids = block_ids(home(read()))
+        new = [i for i in ids if i not in mine["before"]]
+        if len(new) != 1:
+            raise SystemExit(f"Stopped: expected one new block on the page and found {len(new)}. Check it in the editor.")
+        save(elementId=new[0])
+        if len(ids) > 2 and ids[1] != new[0]:  # between the header and the footer
+            sb("move-block", "--landing-id", site["_id"], "--page-id", page["_id"],
+               "--source", str(ids.index(new[0])), "--destination", "1")
+            if block_ids(home(read()))[1] != new[0]:
+                raise SystemExit("Stopped: the block did not move above the footer. Rerun, or move it in the editor.")
+        save(placed=True)
     if a.preview:
         sb("enable-preview", "--slug", a.slug)
-        token = (sb("get-structure", "--slug", a.slug).get("publicPreview") or {}).get("lastToken")
+        token = (read().get("publicPreview") or {}).get("lastToken")
         print(f"Preview: https://preview.xsollasitebuilder.com/{a.slug}?publicToken={token}" if token
               else "Preview: open it from the editor in Publisher Account.")
     print("Done. The site is not published. Check it at 1440 and 390 px before sharing.")

@@ -10,31 +10,60 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 KINDS = ("cover", "cart")
 
 
+def https(value):
+    return isinstance(value, str) and value.startswith("https://")
+
+
+def moment(ed, key, out):
+    try:
+        t = datetime.fromisoformat(str(ed.get(key)).replace("Z", "+00:00"))
+    except ValueError:
+        out.append(f"{key} is missing or not a date like 2027-01-29T00:00:00Z")
+        return None
+    if t.tzinfo is None:
+        out.append(f"{key} has no time zone: end it with Z")
+        return None
+    return t
+
+
 def problems(ed, launch=False):
     out = []
-    ids = [g.get("id") for g in ed.get("games", [])]
+    games = ed.get("games") or []
+    ids = [g.get("id") for g in games]
     if not ids:
         out.append("no games")
     if len(set(ids)) != len(ids):
         out.append("two games share an id")
-    for g in ed.get("games", []):
-        if not (isinstance(g.get("value"), (int, float)) and g["value"] > 0):
+    for g in games:
+        value = g.get("value")
+        if isinstance(value, bool) or not (isinstance(value, (int, float)) and value > 0):
             out.append(f"{g.get('id')}: value must be a price above 0")
         for key in ("title", "text"):
             if not g.get(key):
                 out.append(f"{g.get('id')}: missing {key}")
+        if g.get("trailer") and not https(g["trailer"]):
+            out.append(f"{g.get('id')}: trailer must be an https link")
         for kind in KINDS:
             if not (ROOT / "assets" / f"{g.get('id')}-{kind}.webp").is_file():
                 out.append(f"missing assets/{g.get('id')}-{kind}.webp")
-    starts, ends = (datetime.fromisoformat(ed[k].replace("Z", "+00:00")) for k in ("startsAt", "endsAt"))
-    if ends <= starts:
+    for key in ("edition", "name", "platform", "priceCheckedOn"):
+        if not ed.get(key):
+            out.append(f"missing {key}")
+    for key in ("refunds", "support"):
+        if not https((ed.get("links") or {}).get(key)):
+            out.append(f"links.{key} must be an https link")
+    charity = ed.get("charity")
+    if charity and not (all(charity.get(k) for k in ("name", "title", "text")) and https(charity.get("url"))):
+        out.append("charity needs name, title, text and an https url")
+    starts, ends = moment(ed, "startsAt", out), moment(ed, "endsAt", out)
+    if starts and ends and ends <= starts:
         out.append("endsAt is not after startsAt")
     if ed.get("delivery") not in ("backpack", "email"):
         out.append("delivery must be backpack or email")
@@ -42,17 +71,29 @@ def problems(ed, launch=False):
         out.append("resale needs delivery: backpack")
     if chr(0x2014) in json.dumps(ed, ensure_ascii=False):
         out.append("an em-dash is in the copy")
+    b = ed.get("bundle")
+    if not isinstance(b, dict):
+        out.append("missing bundle")
+        b = {}
+    if ed.get("sample") and not (b.get("projectId") and b.get("sku")) and not ed.get("samplePrice"):
+        out.append("a sample edition needs samplePrice")
     if launch:
         if ed.get("sample"):
             out.append("sample is still true: lineup, price and dates are not confirmed")
-        b = ed["bundle"]
-        if not (b.get("projectId") and b.get("sku")):
-            out.append("bundle.projectId and bundle.sku are not set")
+        if ends and ends <= datetime.now(timezone.utc):
+            out.append("endsAt has already passed")
+        if not str(b.get("projectId") or "").isdigit():
+            out.append("bundle.projectId is not set to a project number")
+        if str(b.get("sku") or "").strip().lower() in ("", "todo", "tbd", "sku", "xxx"):
+            out.append("bundle.sku is not set")
         if b.get("testMode"):
             out.append("bundle.testMode is still true")
-        if ed["delivery"] == "backpack" and not ed.get("checkoutPassesXsollaId"):
-            out.append("delivery is backpack, but the checkout link does not pass the buyer's Xsolla ID, "
-                       "so keys would go out by email only")
+        # Remove these two only when the block and the services behind them really work.
+        if ed.get("delivery") == "backpack":
+            out.append("delivery is backpack, but the block's checkout does not sign the buyer in and Backpack "
+                       "does not take key bundles yet, so keys would go out by email only")
+        if ed.get("resale"):
+            out.append("resale is on, but the marketplace does not take game keys yet")
     return out
 
 
