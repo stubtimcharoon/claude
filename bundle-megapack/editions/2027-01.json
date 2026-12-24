@@ -1,0 +1,35 @@
+{
+  "sample": true,
+  "edition": "January 2027",
+  "name": "Backpack Megapack",
+  "startsAt": "2027-01-29T00:00:00Z",
+  "endsAt": "2027-03-01T00:00:00Z",
+  "endsLabel": "February 28",
+  "priceCheckedOn": "October 1 and November 3, 2026",
+  "platform": "Steam",
+  "bundle": { "projectId": null, "sku": "", "testMode": true },
+  "samplePrice": 19.99,
+  "delivery": "backpack",
+  "checkoutPassesXsollaId": false,
+  "resale": false,
+  "charity": null,
+  "links": {
+    "refunds": "https://xsolla.com/refund-policy/moderate-policy",
+    "support": "https://help.xsolla.com/"
+  },
+  "games": [
+    { "id": "planet-coaster-2", "title": "Planet Coaster 2", "value": 49.99, "anchor": true, "text": "Build and customise roller coasters and water slides, manage your theme park, and share your creations." },
+    { "id": "eternal-strands", "title": "Eternal Strands", "value": 29.99, "anchor": true, "text": "An action adventure where the elements obey you, the terrain bends to your will, and every victory is your own." },
+    { "id": "dead-as-disco", "title": "Dead as Disco", "value": 24.99, "text": "A neon beat 'em up where every punch, kick and combo syncs to the music. Confront the Idols and reunite the band." },
+    { "id": "gigabash", "title": "GigaBash", "value": 24.99, "text": "A kaiju fighting game for 1 to 4 players. Battle as film-inspired monsters and heroes in destructible cityscapes." },
+    { "id": "hellcard", "title": "HELLCARD", "value": 24.99, "text": "A cooperative roguelike deck builder. Descend into the paper dungeons alone, with computer companions or with friends." },
+    { "id": "unyielder", "title": "UNYIELDER", "value": 24.99, "text": "1v1 boss fights, back to back. Take on over 40 bosses across 3 regions, then assemble your own final boss from their parts." },
+    { "id": "raji", "title": "Raji: An Ancient Epic", "value": 24.99, "text": "An action adventure set in ancient India. Raji is chosen by the gods to stop a demonic invasion and rescue her brother." },
+    { "id": "gordian-quest", "title": "Gordian Quest", "value": 19.99, "text": "A deckbuilding RPG with roguelite and turn-based combat. Lead heroes, forge bonds and lift ancient curses." },
+    { "id": "greak", "title": "Greak: Memories of Azur", "value": 19.99, "text": "A hand-drawn side scroller. Switch between three siblings and combine their abilities to escape the Urlag invasion." },
+    { "id": "super-mombo-quest", "title": "Super Mombo Quest", "value": 19.99, "text": "A superfast precision platformer. Bounce and stomp through one enormous connected world and chase huge combos." },
+    { "id": "monstrum", "title": "Monstrum", "value": 17.99, "text": "Survival horror on a derelict cargo ship, with procedurally generated levels, permadeath and AI-driven predators." },
+    { "id": "33-immortals", "title": "33 Immortals", "value": 14.89, "text": "A co-op action roguelike for 33 players. Battle hordes, defeat massive bosses and grow stronger each run." },
+    { "id": "winion-virus", "title": "Winion Virus", "value": 10.99, "text": "A psychological horror visual novel inside a computer. Care for a small digital creature while a virus spreads through its world." }
+  ]
+}
