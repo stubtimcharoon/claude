@@ -45,9 +45,7 @@ push from one computer. If a run stops partway, run the same command again.
 ## Not proven yet
 
 - The block has not run on Shop Builder. `push.py` was tested only against a stand-in CLI.
-- Backpack delivery does not work yet, and `--launch` blocks on it. Two things are missing: the buy link does not pass
-  the buyer's Xsolla ID, and Backpack does not take key bundles (PNOPSDEV-41, BACKPACK-2435, DEVALL-2442). The project
-  must also be on Backpack's allowlist before the first sale, because missed orders are not replayed.
+- `delivery: "backpack"` is not ready for buyers, and `--launch` blocks on it.
 - Until then, `delivery: "email"` is the version that can sell.
 - It is one large block, while the AI Kit advises one block per section. That keeps a month in one file, but texts
   can't be edited or translated in the Shop Builder editor.

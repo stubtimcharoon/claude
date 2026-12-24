@@ -1,3 +1,4 @@
 dist/
 .site.json
 __pycache__/
+.xsolla.json
