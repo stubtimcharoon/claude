@@ -1,0 +1,22 @@
+{
+  "sample": true,
+  "edition": "",
+  "name": "Backpack Megapack",
+  "startsAt": "",
+  "endsAt": "",
+  "priceCheckedOn": "",
+  "platform": "Steam",
+  "bundle": { "projectId": null, "sku": "", "testMode": true },
+  "samplePrice": 19.99,
+  "delivery": "backpack",
+  "resale": false,
+  "charity": null,
+  "links": {
+    "refunds": "https://xsolla.com/refund-policy/moderate-policy",
+    "support": "https://help.xsolla.com/"
+  },
+  "games": [
+    { "id": "game-one", "title": "", "value": 0, "anchor": true, "text": "" },
+    { "id": "game-two", "title": "", "value": 0, "text": "" }
+  ]
+}

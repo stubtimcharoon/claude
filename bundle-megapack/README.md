@@ -5,6 +5,7 @@ A one-page monthly bundle for Shop Builder, with no sidebar. One JSON file per m
 | File | What it is |
 | --- | --- |
 | `editions/2027-01.json` | The month's content: games, dates, SKU, switches |
+| `editions/template.json` | A blank month to copy |
 | `assets/<game id>-cover.webp`, `-cart.webp` | Art, 800x450 and 300 px wide |
 | `src/megapack-block.tsx` | The page. It stays the same from month to month |
 | `build.py` | Checks an edition and builds the review page |
@@ -27,8 +28,9 @@ push from one computer. If a run stops partway, run the same command again.
 
 ## A new month
 
-1. Copy the last edition's JSON. Change the games, dates and SKU.
-2. Add two images per game.
+1. Copy `editions/template.json` to `editions/<month>.json` and fill it in. Dates look like `2027-02-26T00:00:00Z`.
+   Set `anchor` to `true` on the two or three biggest games: they get the large cards. The layout fits any number of games.
+2. Add two images per game to `assets/`, named after the game's `id`: `<id>-cover.webp` and `<id>-cart.webp`.
 3. Run `python3 build.py editions/<month>.json`, serve `dist/preview` and look at it.
 4. Run `push.py`.
 5. Before launch, `python3 build.py editions/<month>.json --launch` lists what is not ready for buyers.
