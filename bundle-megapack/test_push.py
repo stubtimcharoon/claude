@@ -26,14 +26,14 @@ if c == "validate-ai-block": out = {"valid": db["valid"], "violations": []}
 if c == "list-websites": out = [{"domain": s["slug"]}] if s else []
 if c == "create-website": db["site"] = {"slug": o["slug"] + db["suffix"], "_id": "L", "pages": [], "published": None}; out = db["site"]
 if c == "set-landing-type": s["type"] = o["type"]
-if c == "add-page": s["pages"].append({"_id": "P", "path": db["home"], "blocks": [{"_id": "head"}, {"_id": "foot"}]})
+if c == "add-page": s["pages"].append({"_id": "P", "path": db["home"] if o["path"] == "/" else o["path"], "blocks": [{"_id": "head"}, {"_id": "foot"}]})
 if c == "get-structure": out = s
 if c == "upload-asset": out = {"url": "https://cdn.test/" + os.path.basename(o["file"])}
 if c == "create-custom-block":
-    s["pages"][0]["blocks"].append({"_id": "B"}); out = {"blockId": "AI"}
+    s["pages"][-1]["blocks"].append({"_id": "B"}); out = {"blockId": "AI"}
 if c == "update-ai-block": assert o["id"] == "AI"
 if c in ("create-custom-block", "update-ai-block"): db["code"] = o["component-code"]
-if c == "move-block": b = s["pages"][0]["blocks"]; b.insert(int(o["destination"]), b.pop(int(o["source"])))
+if c == "move-block": b = s["pages"][-1]["blocks"]; b.insert(int(o["destination"]), b.pop(int(o["source"])))
 if c == "enable-preview": s["publicPreview"] = {"lastToken": "T"}
 if fail == "after": stop("HTTP 502")
 json.dump(db, open(f, "w")); print(json.dumps({"ok": True, "data": out}))
@@ -110,6 +110,23 @@ class Push(unittest.TestCase):
         self.stopped(self.push("--yes"), "no record")
         (self.t / ".site.json").write_text("{")
         self.stopped(self.push("--yes"), "damaged")
+
+    def test_page_on_a_site_made_in_publisher_account(self):
+        first = {"_id": "X", "path": "/", "blocks": [{"_id": "theirs"}]}
+        self.put(site={"slug": "demo", "_id": "L", "published": None, "layouts": ["C"], "pages": [first]})
+        self.stopped(self.push("--yes"), "--use-site")
+        self.stopped(self.push("--yes", "--use-site", "--path", "/"), "already has a page")
+        for _ in range(2):
+            r = self.push("--yes", "--use-site")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("no common layout", r.stdout)
+            pages = self.db()["site"]["pages"]
+            self.assertEqual(pages[0], first)
+            self.assertEqual([len(pages), pages[1]["path"]], [2, "/bundle"])
+            self.assertEqual([b["_id"] for b in pages[1]["blocks"]], ["head", "B", "foot"])
+        self.assertNotIn("set-landing-type", self.db()["calls"])
+        self.put(site=None)
+        self.assertIn("no site demo", self.push("--yes", "--use-site").stderr)
 
     def test_taken_slug(self):
         self.put(suffix="-x1")

@@ -7,11 +7,16 @@
 It never publishes, and it refuses a published site. Add --preview to switch on the
 public preview link, which anyone who has it can open. Rerun to update the same block, or to
 finish a run that stopped. It writes only to sites it created, which .site.json records.
+
+A site the CLI creates has no common layout, so it does not open in the Shop Builder editor.
+To work in the editor, make a site in Publisher Account first, then add --use-site. That adds
+one new page at --path (default /bundle) and leaves the site's other pages alone.
 """
 import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -56,12 +61,12 @@ def sites():
     return {s.get("domain") or s.get("slug") for s in value}
 
 
-def home(site):
+def at_path(site, wanted):
     # Shop Builder returns a path as "/" on some sites and {"pathSegment": "/"} on others.
     def path(p):
         v = p.get("path")
         return v.get("pathSegment") if isinstance(v, dict) else v
-    return next((p for p in site.get("pages", []) if path(p) == "/"), None)
+    return next((p for p in site.get("pages", []) if path(p) == wanted), None)
 
 
 def block_ids(page):
@@ -83,7 +88,15 @@ def main():
     p.add_argument("--slug", required=True)
     p.add_argument("--yes", action="store_true")
     p.add_argument("--preview", action="store_true")
+    p.add_argument("--use-site", action="store_true", help="add the page to a site made in Publisher Account")
+    p.add_argument("--path", help="page address: / on a new site, /bundle with --use-site")
     a = p.parse_args()
+    where = a.path or ("/bundle" if a.use_site else "/")
+    if not re.fullmatch(r"/[a-z0-9-]*", where):
+        raise SystemExit("Stopped: --path must look like /bundle.")
+
+    def home(site):
+        return at_path(site, where)
 
     ed = json.loads(a.edition.read_text(encoding="utf-8"))
     bad = build.problems(ed)
@@ -110,16 +123,26 @@ def main():
     if not exists:
         state.pop(key, None)  # never made, or deleted since
     mine = state.setdefault(key, {"assets": {}})
+    if a.use_site and not exists:
+        raise SystemExit(f"Stopped: no site {a.slug} in this project. Make it in Publisher Account first.")
     site = page = None
     if exists:
         site = sb("get-structure", "--slug", a.slug)
         if site.get("published") not in (None, False):
             raise SystemExit("Stopped: this site is published. Use another slug.")
-        if not mine.get("landingId") or mine["landingId"] != site["_id"]:
-            raise SystemExit("Stopped: this script has no record of making this site. Use another slug.")
         page = home(site)
+        if a.use_site and mine.get("landingId") != site["_id"]:
+            if page:
+                raise SystemExit(f"Stopped: this site already has a page at {where}. Pick another --path.")
+            mine.clear()
+            mine.update(assets={}, landingId=site["_id"], typed=True, path=where)
+        if mine.get("landingId") != site["_id"]:
+            raise SystemExit("Stopped: this script has no record of making this site. Use another slug, or --use-site "
+                             "to add a page to it.")
+        if mine.get("path", "/") != where:
+            raise SystemExit(f"Stopped: this script's page is at {mine.get('path', '/')}. Pass that as --path.")
         if page and mine.get("pageId") not in (None, page["_id"]):
-            raise SystemExit("Stopped: the home page was replaced in the editor. Use another slug.")
+            raise SystemExit("Stopped: the page was replaced in the editor. Use another slug.")
         if page and mine.get("elementId") and mine["elementId"] not in block_ids(page):
             for k in ("blockId", "elementId", "placed", "before"):  # removed in the editor
                 mine.pop(k, None)
@@ -129,8 +152,12 @@ def main():
                 raise SystemExit("Stopped: the last run ended while creating the block, and the page now has a block "
                                  f"this script has no ID for ({', '.join(extra)}). Remove it in the editor, then rerun.")
     print(f"Project {project}, merchant {merchant}\nSite {a.slug}: {'update' if exists else 'create'}, unpublished"
+          f"\nPage {where}: {'update' if page else 'create'}"
           f"\nBlock: {'update' if mine.get('blockId') else 'create'} \"{NAME}\", {len(ed['games'])} games, {ed['edition']}"
           f"\nPublic preview link: {'on' if a.preview else 'unchanged'}")
+    if not exists or not site.get("layouts"):
+        print("This site has no common layout, so it will not open in the Shop Builder editor. "
+              "To use the editor, make the site in Publisher Account and add --use-site.")
     if ed.get("sample"):
         print("Sample edition: the page will say it is a draft.")
     if not a.yes:
@@ -148,7 +175,7 @@ def main():
 
     # Each step is recorded once it is done, so a rerun picks up where a stopped run ended.
     if not exists:
-        save(landingId=sb("create-website", "--slug", a.slug).get("_id"))
+        save(landingId=sb("create-website", "--slug", a.slug).get("_id"), path=where)
         if a.slug not in sites():
             raise SystemExit("Stopped: Shop Builder used another slug, so this one is taken. Check list-websites.")
         site = read()
@@ -159,11 +186,11 @@ def main():
         site = read()
     if not home(site):
         # "blank" comes with a header and a footer, and no sidebar.
-        sb("add-page", "--slug", a.slug, "--name", "Bundle", "--path", "/", "--type", "blank")
+        sb("add-page", "--slug", a.slug, "--name", "Bundle", "--path", where, "--type", "blank")
         site = read()
     page = home(site)
     if not page:
-        raise SystemExit("Stopped: the home page was not created.")
+        raise SystemExit("Stopped: the page was not created.")
     save(pageId=page["_id"])
 
     urls = {}
@@ -201,6 +228,8 @@ def main():
         token = (read().get("publicPreview") or {}).get("lastToken")
         print(f"Preview: https://preview.xsollasitebuilder.com/{a.slug}?publicToken={token}" if token
               else "Preview: open it from the editor in Publisher Account.")
+    print(f"Editor: https://publisher.xsolla.com/{merchant}/projects/{project}/site-builder/{a.slug}/editor")
+    print("Close the editor tab before you run this again: an open tab overwrites changes made here.")
     print("Done. The site is not published. Check it at 1440 and 390 px before sharing.")
 
 

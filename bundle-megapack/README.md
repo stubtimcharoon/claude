@@ -19,12 +19,15 @@ Needs Xsolla CLI 1.10 or later, a test project and a browser sign-in on the same
     xsolla config set merchant-id <id>
     xsolla config set project-id <id>
     xsolla config set sandbox false
-    python3 push.py editions/2027-01.json --slug <slug>
-    python3 push.py editions/2027-01.json --slug <slug> --yes --preview
+    python3 push.py editions/2027-01.json --slug <slug> --use-site
+    python3 push.py editions/2027-01.json --slug <slug> --use-site --yes
+
+First make an empty site in Publisher Account, under Shop Builder, and use its address as `<slug>`. A site created by the
+CLI has no common layout, so it does not open in the editor. `--use-site` adds one page at `/bundle` and leaves the other
+pages alone. Close the editor tab before each push, because an open tab overwrites it.
 
 Without `--yes` it only shows the plan. It never publishes. With sandbox off, every `xsolla` command reaches the live
-project, so use a test project. It writes only to sites it created and recorded in `.site.json`, so keep that file and
-push from one computer. If a run stops partway, run the same command again.
+project, so use a test project. It records its page in `.site.json`, so keep that file and push from one computer. If a run stops partway, run the same command again.
 
 ## A new month
 
